@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import { ArrowUpRight, Plus, Radio, Swords, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -66,8 +67,9 @@ const LEADERBOARD: LeaderboardRow[] = [
 ];
 
 export default function HomePage() {
-  const [roomCode, setRoomCode] = useState("");
-  const [nickname, setNickname] = useState("");
+  const router = useRouter();
+  const [roomCode, setRoomCode] = useState("A4K92");
+  const [nickname, setNickname] = useState("SORA");
   const [mode, setMode] = useState<GameMode>("classic");
   const [topic, setTopic] = useState<DeckTopic>("general");
   const [queueState, setQueueState] = useState<QueueState>("idle");
@@ -75,6 +77,10 @@ export default function HomePage() {
     "LLM Deck Engine online · Classic & Tournament queues open"
   );
   const [errorField, setErrorField] = useState<"code" | "name" | null>(null);
+
+  function goToLobby(code: string) {
+    router.push(`/lobby/${code}?mode=${mode}&topic=${topic}`);
+  }
 
   function handleJoin(e: React.FormEvent) {
     e.preventDefault();
@@ -95,13 +101,11 @@ export default function HomePage() {
 
     setErrorField(null);
     setQueueState("matched");
-    setStatus(
-      `Queued ${code} · ${name} (${MODE_CONFIGS[mode].label.toUpperCase()} · ${topic.toUpperCase()})`
-    );
+    setStatus(`Entering ${code} as ${name}...`);
+    goToLobby(code);
   }
 
   function handleMatchmake() {
-    const name = nickname.trim() || "GUEST";
     setErrorField(null);
 
     if (queueState === "searching") {
@@ -112,16 +116,16 @@ export default function HomePage() {
 
     setQueueState("searching");
     setStatus(
-      `Searching ${MODE_CONFIGS[mode].label.toUpperCase()} pool for ${name} · LLM deck: ${topic.toUpperCase()}`
+      `Matched into room K9X2 (${MODE_CONFIGS[mode].label.toUpperCase()} · ${topic.toUpperCase()})`
     );
+    window.setTimeout(() => {
+      goToLobby("K9X2");
+    }, 600);
   }
 
   function handleHost() {
     setErrorField(null);
-    setQueueState("idle");
-    setStatus(
-      `Host draft ready · ${MODE_CONFIGS[mode].label.toUpperCase()} · LLM topic: ${topic.toUpperCase()}`
-    );
+    goToLobby("H7M41");
   }
 
   function selectMode(nextMode: GameMode) {
@@ -137,14 +141,10 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen w-full bg-background text-foreground flex flex-col">
-      {/* Fullscreen Top Bar (7 / 5 split matching main grid) */}
       <header className="grid w-full grid-cols-12 shadow-[inset_0_-1px_0_rgba(0,0,0,0.08)]">
         <div className="col-span-7 flex h-14 items-center justify-between bg-background px-5 sm:px-8 xl:px-12 lg:shadow-[inset_-1px_0_0_rgba(0,0,0,0.08)]">
           <div className="flex items-center gap-3">
-            <span
-              className="h-2.5 w-2.5 bg-accent-orange"
-              aria-hidden="true"
-            />
+            <span className="h-2.5 w-2.5 bg-accent-orange" aria-hidden="true" />
             <span className="text-sm font-semibold uppercase tracking-[0.14em]">
               multrivia
             </span>
@@ -166,14 +166,12 @@ export default function HomePage() {
         </button>
       </header>
 
-      {/* Fullscreen 12-Column Dynamic Bento Grid (gap-0, rounded-none) */}
       <motion.main
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.25, ease }}
         className="w-full flex-1 grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[1fr_auto]"
       >
-        {/* Partial Leaderboard + LLM Deck Strip (7 cols) */}
         <section
           aria-label="Top standings and LLM deck selector"
           className="flex flex-col justify-between bg-background lg:col-span-7 lg:shadow-[inset_-1px_0_0_rgba(0,0,0,0.08)]"
@@ -181,10 +179,7 @@ export default function HomePage() {
           <div>
             <div className="flex items-center justify-between bg-[#F6F6F4] px-6 py-4 sm:px-8 xl:px-12">
               <div className="inline-flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.2em]">
-                <span
-                  className="h-1.5 w-1.5 bg-accent-orange"
-                  aria-hidden="true"
-                />
+                <span className="h-1.5 w-1.5 bg-accent-orange" aria-hidden="true" />
                 Top Standings
               </div>
               <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground tabular-nums">
@@ -232,7 +227,6 @@ export default function HomePage() {
             ))}
           </div>
 
-          {/* LLM Generation Topic Selector Row */}
           <div className="bg-[#F4F4F2]">
             <div className="flex items-center justify-between px-6 py-2.5 sm:px-8 xl:px-12 shadow-[inset_0_1px_0_rgba(0,0,0,0.06)]">
               <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
@@ -270,7 +264,6 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* Compact High-Contrast Matchmaking + Join Cell (5 cols) */}
         <section
           aria-label="Matchmaking and room join"
           className="flex flex-col justify-between bg-[#0A0A0A] text-white lg:col-span-5 p-6 sm:p-10 xl:p-12"
@@ -286,10 +279,7 @@ export default function HomePage() {
                 </h1>
               </div>
               <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-accent-orange">
-                <span
-                  className="h-1.5 w-1.5 bg-accent-orange"
-                  aria-hidden="true"
-                />
+                <span className="h-1.5 w-1.5 bg-accent-orange" aria-hidden="true" />
                 {queueState === "searching" ? "Queueing" : activeMode.label}
               </span>
             </div>
@@ -343,9 +333,7 @@ export default function HomePage() {
                   maxLength={8}
                   aria-invalid={errorField === "code"}
                   className={`h-11 rounded-none bg-white/[0.04] font-mono text-sm uppercase tracking-[0.2em] text-white placeholder:text-neutral-600 focus-visible:border-accent-orange focus-visible:ring-0 ${
-                    errorField === "code"
-                      ? "border-accent-orange"
-                      : "border-white/15"
+                    errorField === "code" ? "border-accent-orange" : "border-white/15"
                   }`}
                 />
               </div>
@@ -368,9 +356,7 @@ export default function HomePage() {
                   maxLength={20}
                   aria-invalid={errorField === "name"}
                   className={`h-11 rounded-none bg-white/[0.04] font-mono text-sm text-white placeholder:text-neutral-600 focus-visible:border-accent-orange focus-visible:ring-0 ${
-                    errorField === "name"
-                      ? "border-accent-orange"
-                      : "border-white/15"
+                    errorField === "name" ? "border-accent-orange" : "border-white/15"
                   }`}
                 />
               </div>
@@ -387,7 +373,6 @@ export default function HomePage() {
           </form>
         </section>
 
-        {/* Bottom Row: Classic vs Tournament Mode Presets + Live Feed (3 / 3 / 6) */}
         {(["classic", "tournament"] as const).map((modeKey, idx) => {
           const cfg = MODE_CONFIGS[modeKey];
           const active = mode === modeKey;
