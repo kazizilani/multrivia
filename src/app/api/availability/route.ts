@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { rooms } from "@/db/schema";
-
-const REUSABLE_STATUSES = new Set(["expired", "archived", "closed", "ended"]);
+import { REUSABLE_ROOM_STATUSES } from "@/domain/lobby";
 
 export async function GET(req: NextRequest) {
   const code = (req.nextUrl.searchParams.get("code") ?? "")
@@ -27,7 +26,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ state: "available" });
   }
 
-  if (REUSABLE_STATUSES.has(existing.status)) {
+  if (REUSABLE_ROOM_STATUSES.has(existing.status)) {
     return NextResponse.json({
       state: "reusable",
       expiredRoomId: existing.id,

@@ -1,4 +1,5 @@
 // src/app/monitor/[code]/page.tsx
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { asc, desc, eq } from "drizzle-orm";
@@ -9,11 +10,11 @@ import {
   monitorCookieName,
   verifyMonitorSessionToken,
 } from "@/server/monitor-auth";
-import { MultriviaMark } from "@/components/MultriviaMark";
+import { AppHeader } from "@/components/AppHeader";
 import MonitorControlsClient from "./MonitorControlsClient";
 import MonitorGateClient from "./MonitorGateClient";
 
-export default async function MonitorPage(props: {
+async function MonitorPageContent(props: {
   params: Promise<{ code: string }>;
 }) {
   const { code: rawCode } = await props.params;
@@ -103,25 +104,14 @@ export default async function MonitorPage(props: {
           backgroundSize: "20px 20px",
         }}
       >
-        <header className="border-b border-zinc-900/10 bg-[#F4F4F1]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#09090B]/90">
-          <div className="mx-auto flex h-13 max-w-5xl items-center justify-between px-4 sm:px-6">
-            <div className="flex items-center gap-3">
-              <MultriviaMark className="h-6 w-6 text-zinc-950 dark:text-white" />
-              <span className="font-display text-sm font-bold tracking-[-0.03em]">
-                Multrivia
-              </span>
-              <span className="border-l border-zinc-300 pl-3 font-mono text-[11px] uppercase tracking-[0.18em] text-zinc-500 dark:border-zinc-800">
-                MONITOR LOCK
-              </span>
-            </div>
-            <Link
-              href="/monitor"
-              className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              Switch Lobby
-            </Link>
-          </div>
-        </header>
+        <AppHeader subtitle="MONITOR LOCK">
+          <Link
+            href="/monitor"
+            className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+          >
+            Switch Lobby
+          </Link>
+        </AppHeader>
 
         <main className="mx-auto max-w-lg px-4 py-12">
           <MonitorGateClient
@@ -176,45 +166,32 @@ export default async function MonitorPage(props: {
         backgroundSize: "20px 20px",
       }}
     >
-      <header className="sticky top-0 z-30 border-b border-zinc-900/10 bg-[#F4F4F1]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#09090B]/90">
-        <div className="mx-auto flex h-13 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <MultriviaMark className="h-6 w-6 text-zinc-950 dark:text-white" />
-            <span className="font-display text-sm font-bold tracking-[-0.03em]">
-              Multrivia
-            </span>
-            <span className="border-l border-zinc-300 pl-3 font-mono text-[11px] uppercase tracking-[0.18em] text-zinc-500 dark:border-zinc-800">
-              MONITOR · {room.code}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <Link
-              href={`/lobby/${encodeURIComponent(room.code)}`}
-              className="rounded-sm border border-zinc-900/15 bg-white px-3 py-1 font-mono text-xs uppercase tracking-wider dark:border-white/15 dark:bg-zinc-900"
-            >
-              Lobby View
-            </Link>
-            <Link
-              href="/"
-              className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              Join
-            </Link>
-            <Link
-              href="/create"
-              className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              Workbench
-            </Link>
-            <Link
-              href="/monitor"
-              className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              Switch
-            </Link>
-          </div>
-        </div>
-      </header>
+      <AppHeader subtitle={`MONITOR · ${room.code}`} maxWidthClass="max-w-7xl">
+        <Link
+          href={`/lobby/${encodeURIComponent(room.code)}`}
+          className="rounded-sm border border-zinc-900/15 bg-white px-3 py-1 font-mono text-xs uppercase tracking-wider dark:border-white/15 dark:bg-zinc-900"
+        >
+          Lobby View
+        </Link>
+        <Link
+          href="/"
+          className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+        >
+          Join
+        </Link>
+        <Link
+          href="/create"
+          className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+        >
+          Workbench
+        </Link>
+        <Link
+          href="/monitor"
+          className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+        >
+          Switch
+        </Link>
+      </AppHeader>
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6">
         <div className="flex flex-col justify-between gap-4 border-b border-zinc-900/15 pb-4 dark:border-white/15 lg:flex-row lg:items-end">
@@ -324,5 +301,35 @@ export default async function MonitorPage(props: {
         </div>
       </main>
     </div>
+  );
+}
+
+function MonitorShellFallback() {
+  return (
+    <div className="min-h-screen bg-[#F4F4F1] text-zinc-950 dark:bg-[#09090B] dark:text-zinc-50">
+      <AppHeader subtitle="MONITOR" maxWidthClass="max-w-7xl">
+        <Link
+          href="/monitor"
+          className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+        >
+          Switch
+        </Link>
+      </AppHeader>
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <div className="rounded-lg border border-zinc-900/15 bg-white p-8 text-center font-mono text-xs text-zinc-500 dark:border-white/15 dark:bg-zinc-950">
+          Loading monitor dashboard...
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default function MonitorPage(props: {
+  params: Promise<{ code: string }>;
+}) {
+  return (
+    <Suspense fallback={<MonitorShellFallback />}>
+      <MonitorPageContent params={props.params} />
+    </Suspense>
   );
 }

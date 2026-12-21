@@ -3,12 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { roomAuditEvents, rooms } from "@/db/schema";
+import { TERMINAL_ROOM_STATUSES } from "@/domain/lobby";
 import { parseRoomCode } from "@/domain/room-code";
 import { authorizeMonitorByCode } from "@/server/monitor-auth";
 
 export type MonitorAction = "start" | "advance" | "close";
-
-const TERMINAL_STATUSES = new Set(["expired", "ended", "closed", "archived"]);
 
 export async function runMonitorAction(
   req: NextRequest,
@@ -51,7 +50,7 @@ export async function runMonitorAction(
       return { ok: false as const, status: 404, error: "Lobby not found." };
     }
 
-    if (TERMINAL_STATUSES.has(room.status) && action !== "close") {
+    if (TERMINAL_ROOM_STATUSES.has(room.status) && action !== "close") {
       return {
         ok: false as const,
         status: 409,

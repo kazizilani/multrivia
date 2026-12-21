@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { rooms } from "@/db/schema";
+import { verifyPasscodeDigest } from "@/server/crypto";
 
 const MONITOR_COOKIE_PREFIX = "multrivia_monitor_";
 const TOKEN_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
@@ -36,22 +37,14 @@ export function fingerprintPasscodeHash(monitorPasscodeHash: string): string {
 }
 
 /**
- * Verifies a plaintext passcode against a `salt:derivedHex` scrypt hash
- * using constant-time comparison.
+ * Verifies a plaintext passcode against a stored scrypt (128-hex) or
+ * salted SHA-256 (64-hex) hash using constant-time comparison.
  */
 export function verifyPasscodeHash(
   passcode: string,
   storedHash: string | null | undefined
 ): boolean {
-  if (!passcode || !storedHash) return false;
-  const [salt, expectedHex] = storedHash.split(":");
-  if (!salt || !expectedHex) return false;
-
-  const derived = crypto.scryptSync(passcode, salt, 64);
-  const expected = Buffer.from(expectedHex, "hex");
-  if (derived.length !== expected.length) return false;
-
-  return crypto.timingSafeEqual(derived, expected);
+  return verifyPasscodeDigest(passcode, storedHash);
 }
 
 export function monitorCookieName(roomId: string): string {

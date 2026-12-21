@@ -8,38 +8,19 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  CheckCircle2,
-  Clock,
-  RefreshCw,
-  Send,
-  Users,
-} from "lucide-react";
+import { ArrowLeft, Clock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-
-interface QuestionOption {
-  id: string;
-  label: string;
-}
-
-interface RoomQuestion {
-  id: string;
-  orderIndex: number;
-  kind: string;
-  topic: string;
-  stem: string;
-  points: string | number;
-  durationSec: number;
-  options: QuestionOption[];
-}
-
-interface ParticipantEntry {
-  studentId: string;
-  displayName: string;
-  participantId: string | null;
-  joinedAt: string;
-}
+import { CountdownCard } from "@/components/lobby/CountdownCard";
+import {
+  LiveQuestionPanel,
+  type AnswerReceipt,
+  type LobbyQuestionItem,
+} from "@/components/lobby/LiveQuestionPanel";
+import {
+  ParticipantsList,
+  type LobbyParticipant,
+} from "@/components/lobby/ParticipantsList";
+import { computeCountdownState, isTerminalStatus } from "@/domain/lobby";
 
 interface RoomStateResponse {
   room: {
@@ -51,31 +32,11 @@ interface RoomStateResponse {
     createdAt: string;
   };
   serverTime?: string;
-  participants: ParticipantEntry[];
-  questions: RoomQuestion[];
+  participants: LobbyParticipant[];
+  questions: LobbyQuestionItem[];
 }
-
-interface SubmissionReceipt {
-  questionId: string;
-  isCorrect: boolean;
-  awardedPoints: number;
-}
-
-const TERMINAL_STATUSES = new Set(["expired", "ended", "closed", "archived"]);
 
 const NOOP_SUBSCRIBE = () => () => {};
-
-function formatCountdown(msRemaining: number): string {
-  const totalSec = Math.max(0, Math.ceil(msRemaining / 1000));
-  const hours = Math.floor(totalSec / 3600);
-  const minutes = Math.floor((totalSec % 3600) / 60);
-  const seconds = totalSec % 60;
-
-  if (hours > 0) {
-    return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-  }
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
 
 export default function LobbyClient({ code }: { code: string }) {
   const [roomState, setRoomState] = useState<RoomStateResponse | null>(null);
@@ -85,7 +46,7 @@ export default function LobbyClient({ code }: { code: string }) {
   const [notFound, setNotFound] = useState(false);
 
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState<number | null>(null);
 
   const storageKey = `multrivia_session_${code.toLowerCase()}`;
   const rawSession = useSyncExternalStore(
@@ -123,7 +84,7 @@ export default function LobbyClient({ code }: { code: string }) {
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>("");
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
-  const [receipts, setReceipts] = useState<Record<string, SubmissionReceipt>>({});
+  const [receipts, setReceipts] = useState<Record<string, AnswerReceipt>>({});
   const [totalPoints, setTotalPoints] = useState(0);
 
   const loadState = useCallback(
@@ -160,7 +121,10 @@ export default function LobbyClient({ code }: { code: string }) {
         }
 
         setSelectedQuestionId((prev) => {
-          if (prev && data.questions.some((q: RoomQuestion) => q.id === prev)) {
+          if (
+            prev &&
+            data.questions.some((q: LobbyQuestionItem) => q.id === prev)
+          ) {
             return prev;
           }
           return data.questions[0]?.id ?? "";
@@ -189,63 +153,43 @@ export default function LobbyClient({ code }: { code: string }) {
   }, [loadState]);
 
   useEffect(() => {
+    const initialTick = window.setTimeout(() => {
+      setNowMs(Date.now());
+    }, 0);
     const tickId = window.setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
-    return () => window.clearInterval(tickId);
+    return () => {
+      window.clearTimeout(initialTick);
+      window.clearInterval(tickId);
+    };
   }, []);
 
   const status = roomState?.room.status ?? "loading";
   const scheduledStartIso = roomState?.room.scheduledStartAt ?? null;
-  const isTerminal = TERMINAL_STATUSES.has(status);
+  const isTerminal = isTerminalStatus(status);
   const isLive = status === "live";
 
-  const countdown = useMemo(() => {
-    if (isLive) {
-      return { mode: "live" as const, label: "LIVE NOW", detail: "Session has started." };
-    }
-    if (isTerminal) {
-      return {
-        mode: "closed" as const,
-        label: status.toUpperCase(),
-        detail: "This lobby has ended.",
-      };
-    }
-
-    if (!scheduledStartIso) {
-      return {
-        mode: "waiting" as const,
-        label: "STANDBY",
-        detail: "Waiting for host to start the session.",
-      };
-    }
-
-    const targetMs = Date.parse(scheduledStartIso);
-    if (Number.isNaN(targetMs)) {
-      return {
-        mode: "waiting" as const,
-        label: "STANDBY",
-        detail: "Waiting for host to start the session.",
-      };
-    }
-
-    const adjustedNow = nowMs + clockOffsetMs;
-    const remainingMs = targetMs - adjustedNow;
-
-    if (remainingMs <= 0) {
-      return {
-        mode: "overdue" as const,
-        label: "00:00",
-        detail: "Scheduled start time reached — waiting for host to launch.",
-      };
-    }
-
-    return {
-      mode: "countdown" as const,
-      label: formatCountdown(remainingMs),
-      detail: `Scheduled for ${new Date(targetMs).toLocaleString()}`,
-    };
-  }, [isLive, isTerminal, status, scheduledStartIso, nowMs, clockOffsetMs]);
+  const countdown = useMemo(
+    () =>
+      nowMs === null
+        ? {
+            mode: "waiting" as const,
+            label: isLive ? "LIVE NOW" : isTerminal ? status.toUpperCase() : "--:--",
+            detail: isLive
+              ? "Session has started."
+              : isTerminal
+                ? "This lobby has ended."
+                : "Synchronizing clock...",
+          }
+        : computeCountdownState({
+            status,
+            scheduledStartAt: scheduledStartIso,
+            nowMs,
+            clockOffsetMs,
+          }),
+    [status, isLive, isTerminal, scheduledStartIso, nowMs, clockOffsetMs]
+  );
 
   const activeQuestion =
     roomState?.questions.find((q) => q.id === selectedQuestionId) ??
@@ -290,7 +234,7 @@ export default function LobbyClient({ code }: { code: string }) {
         return;
       }
 
-      const nextReceipt: SubmissionReceipt = {
+      const nextReceipt: AnswerReceipt = {
         questionId: activeQuestion.id,
         isCorrect: Boolean(data.isCorrect),
         awardedPoints: Number(data.awardedPoints ?? 0),
@@ -341,7 +285,6 @@ export default function LobbyClient({ code }: { code: string }) {
 
   return (
     <div className="space-y-5">
-      {/* Top Banner */}
       <div className="flex flex-col justify-between gap-4 border-b border-zinc-900/15 pb-4 dark:border-white/15 sm:flex-row sm:items-end">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-zinc-500">
@@ -408,91 +351,16 @@ export default function LobbyClient({ code }: { code: string }) {
         </div>
       )}
 
-      {/* Main Grid */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left Column: Countdown + Participants */}
         <aside className="space-y-4 lg:col-span-4">
-          {/* Time Until Start Card */}
-          <section className="overflow-hidden rounded-lg border border-zinc-900/15 bg-white dark:border-white/15 dark:bg-zinc-950">
-            <div className="flex items-center justify-between border-b border-zinc-900/10 bg-zinc-50/70 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-600 dark:border-white/10 dark:bg-zinc-900/50 dark:text-zinc-300">
-              <span>Time Until Start</span>
-              <Clock className="h-3.5 w-3.5" />
-            </div>
-            <div className="space-y-1.5 px-4 py-5 text-center">
-              <div className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-zinc-950 dark:text-white">
-                {countdown.label}
-              </div>
-              <p className="text-xs text-zinc-500">{countdown.detail}</p>
-            </div>
-          </section>
-
-          {/* Joined Participants List */}
-          <section className="overflow-hidden rounded-lg border border-zinc-900/15 bg-white dark:border-white/15 dark:bg-zinc-950">
-            <div className="flex items-center justify-between border-b border-zinc-900/10 bg-zinc-50/70 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-600 dark:border-white/10 dark:bg-zinc-900/50 dark:text-zinc-300">
-              <span className="flex items-center gap-1.5">
-                <Users className="h-3.5 w-3.5" />
-                Joined Participants
-              </span>
-              <span className="tabular-nums font-semibold">{participants.length}</span>
-            </div>
-
-            {participants.length === 0 ? (
-              <div className="px-4 py-6 text-center font-mono text-xs text-zinc-500">
-                No participants have joined yet.
-              </div>
-            ) : (
-              <ul className="max-h-80 divide-y divide-zinc-900/10 overflow-y-auto dark:divide-white/10">
-                {participants.map((p) => {
-                  const isYou =
-                    (currentParticipantId && p.participantId === currentParticipantId) ||
-                    (currentStudentId && p.studentId === currentStudentId);
-                  return (
-                    <li
-                      key={p.studentId}
-                      className={`flex items-center justify-between gap-2 px-4 py-2.5 text-sm ${
-                        isYou ? "bg-zinc-950/[0.04] dark:bg-white/[0.06]" : ""
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate font-medium text-zinc-950 dark:text-zinc-100">
-                            {p.displayName}
-                          </span>
-                          {isYou && (
-                            <span className="rounded-sm border border-zinc-950/20 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider dark:border-white/20">
-                              You
-                            </span>
-                          )}
-                        </div>
-                        <div className="truncate font-mono text-[11px] text-zinc-500">
-                          {p.studentId}
-                        </div>
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
-                        {new Date(p.joinedAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            <div className="border-t border-zinc-900/10 bg-zinc-50/60 px-4 py-2.5 dark:border-white/10 dark:bg-zinc-900/40">
-              <Link
-                href="/"
-                className="inline-flex w-full items-center justify-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.14em] text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Switch Lobby or Participant
-              </Link>
-            </div>
-          </section>
+          <CountdownCard countdown={countdown} />
+          <ParticipantsList
+            participants={participants}
+            currentParticipantId={currentParticipantId}
+            currentStudentId={currentStudentId}
+          />
         </aside>
 
-        {/* Right Column: Waiting Screen OR Live Questions */}
         <section className="rounded-lg border border-zinc-900/15 bg-white p-6 dark:border-white/15 dark:bg-zinc-950 lg:col-span-8">
           {!isLive ? (
             <div className="flex h-full flex-col items-center justify-center space-y-4 py-12 text-center">
@@ -519,103 +387,21 @@ export default function LobbyClient({ code }: { code: string }) {
               No questions published for this lobby yet.
             </div>
           ) : (
-            <div className="space-y-5">
-              {/* Question selector strip */}
-              <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-900/10 pb-3 dark:border-white/10">
-                {roomState.questions.map((q) => {
-                  const isActive = activeQuestion.id === q.id;
-                  const receipt = receipts[q.id];
-                  return (
-                    <button
-                      key={q.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedQuestionId(q.id);
-                        setSelectedOptionIds([]);
-                        setError(null);
-                      }}
-                      className={`cursor-pointer rounded-sm px-3 py-1.5 font-mono text-xs font-medium tabular-nums transition-colors ${
-                        isActive
-                          ? "bg-zinc-950 text-white dark:bg-white dark:text-black"
-                          : receipt
-                            ? "border border-zinc-900/25 bg-zinc-100 text-zinc-900 dark:border-white/25 dark:bg-zinc-900 dark:text-zinc-100"
-                            : "border border-zinc-900/10 text-zinc-600 hover:bg-zinc-100 dark:border-white/10 dark:text-zinc-400 dark:hover:bg-zinc-900"
-                      }`}
-                    >
-                      Q{String(q.orderIndex).padStart(2, "0")}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <form onSubmit={handleAnswerSubmit} className="space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-500">
-                  <span>
-                    Q{String(activeQuestion.orderIndex).padStart(2, "0")} ·{" "}
-                    {activeQuestion.kind} · {activeQuestion.topic}
-                  </span>
-                  <span className="tabular-nums">
-                    {activeQuestion.points} pts · {activeQuestion.durationSec}s
-                  </span>
-                </div>
-
-                <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-zinc-950 dark:text-zinc-50">
-                  {activeQuestion.stem}
-                </h2>
-
-                <div className="space-y-2">
-                  {activeQuestion.options.map((opt, idx) => {
-                    const checked = selectedOptionIds.includes(opt.id);
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => toggleOption(opt.id, activeQuestion.kind)}
-                        className={`flex w-full cursor-pointer items-center justify-between rounded-sm border px-4 py-3 text-left text-sm transition-colors ${
-                          checked
-                            ? "border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black"
-                            : "border-zinc-900/15 bg-zinc-50/70 text-zinc-950 hover:border-zinc-900/40 dark:border-white/15 dark:bg-zinc-900/70 dark:text-zinc-100"
-                        }`}
-                      >
-                        <span className="font-medium">{opt.label}</span>
-                        <span className="font-mono text-[11px] uppercase tracking-wider opacity-75">
-                          {String.fromCharCode(65 + idx)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {receipts[activeQuestion.id] && (
-                  <div className="flex items-center justify-between rounded-sm border border-zinc-900/15 bg-zinc-50 px-4 py-2.5 font-mono text-xs dark:border-white/15 dark:bg-zinc-900">
-                    <span className="flex items-center gap-2 font-medium">
-                      <CheckCircle2 className="h-4 w-4" />
-                      {receipts[activeQuestion.id].isCorrect
-                        ? "Correct response recorded"
-                        : "Response recorded"}
-                    </span>
-                    <span className="tabular-nums">
-                      +{receipts[activeQuestion.id].awardedPoints} pts
-                    </span>
-                  </div>
-                )}
-
-                <Button
-                  type="submit"
-                  disabled={
-                    submittingAnswer ||
-                    selectedOptionIds.length === 0 ||
-                    isTerminal
-                  }
-                  className="h-10 w-full justify-between rounded-sm bg-zinc-950 px-4 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-zinc-200"
-                >
-                  <span>
-                    {submittingAnswer ? "Submitting..." : "Submit Answer"}
-                  </span>
-                  <Send className="h-4 w-4" />
-                </Button>
-              </form>
-            </div>
+            <LiveQuestionPanel
+              questions={roomState.questions}
+              activeQuestion={activeQuestion}
+              selectedOptionIds={selectedOptionIds}
+              receipts={receipts}
+              submitting={submittingAnswer}
+              isTerminal={isTerminal}
+              onSelectQuestion={(id) => {
+                setSelectedQuestionId(id);
+                setSelectedOptionIds([]);
+                setError(null);
+              }}
+              onToggleOption={toggleOption}
+              onSubmit={handleAnswerSubmit}
+            />
           )}
         </section>
       </div>

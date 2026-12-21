@@ -3,11 +3,10 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { questions, roomAuditEvents, rooms } from "@/db/schema";
+import { REUSABLE_ROOM_STATUSES } from "@/domain/lobby";
 import { parseRoomCode } from "@/domain/room-code";
 import { allocateExactPoints } from "@/domain/scoring";
 import { hashSecretWithSalt, sha256Hex } from "@/server/crypto";
-
-const REUSABLE_ROOM_STATUSES = new Set(["expired", "ended", "closed", "archived"]);
 
 const optionSchema = z.union([
   z.string().trim().min(1).max(500),

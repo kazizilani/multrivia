@@ -12,6 +12,17 @@ export function normalizeRoomCode(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, "-");
 }
 
+/**
+ * Sanitizes live input for a lobby code field without altering valid hyphenation.
+ */
+export function normalizeLobbyCodeInput(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/-{2,}/g, "-")
+    .slice(0, 64);
+}
+
 export function parseRoomCode(
   raw: string
 ): { ok: true; value: ParsedRoomCode } | { ok: false; reason: string } {

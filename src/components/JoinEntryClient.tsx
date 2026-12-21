@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, KeyRound } from "lucide-react";
-import { MultriviaMark } from "@/components/MultriviaMark";
+import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -73,34 +73,20 @@ export default function JoinEntryClient() {
         backgroundSize: "20px 20px",
       }}
     >
-      <header className="sticky top-0 z-30 border-b border-zinc-900/10 bg-[#F4F4F1]/90 backdrop-blur-md dark:border-white/10 dark:bg-[#09090B]/90">
-        <div className="mx-auto flex h-13 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <MultriviaMark className="h-6 w-6 text-zinc-950 dark:text-white" />
-            <span className="font-display text-sm font-bold tracking-[-0.03em]">
-              Multrivia
-            </span>
-            <span className="hidden border-l border-zinc-300 pl-3 font-mono text-[11px] uppercase tracking-[0.18em] text-zinc-500 dark:border-zinc-800 sm:inline">
-              PARTICIPANT ENTRY
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Link
-              href="/create"
-              className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
-            >
-              Create Lobby
-            </Link>
-            <Link
-              href="/monitor"
-              className="rounded-sm border border-zinc-900/15 bg-white px-3 py-1 font-mono text-xs uppercase tracking-wider hover:border-zinc-950 dark:border-white/15 dark:bg-zinc-900 dark:hover:border-white"
-            >
-              Monitor
-            </Link>
-          </div>
-        </div>
-      </header>
+      <AppHeader subtitle="PARTICIPANT ENTRY">
+        <Link
+          href="/create"
+          className="font-mono text-xs text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
+        >
+          Create Lobby
+        </Link>
+        <Link
+          href="/monitor"
+          className="rounded-sm border border-zinc-900/15 bg-white px-3 py-1 font-mono text-xs uppercase tracking-wider hover:border-zinc-950 dark:border-white/15 dark:bg-zinc-900 dark:hover:border-white"
+        >
+          Monitor
+        </Link>
+      </AppHeader>
 
       <main className="mx-auto max-w-4xl px-4 py-8 sm:py-12">
         <div className="mx-auto mb-5 max-w-lg border-b border-zinc-900/15 pb-3.5 dark:border-white/15">

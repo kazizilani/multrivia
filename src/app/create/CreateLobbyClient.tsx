@@ -35,6 +35,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  evaluatePointSplit,
+  toDatetimeLocalValue,
+  validateDraftPasscode,
+  validateDraftQuestions,
+} from "@/domain/lobby";
+import { normalizeLobbyCodeInput, parseRoomCode } from "@/domain/room-code";
 
 const ease = [0.2, 0, 0, 1] as const;
 
@@ -69,9 +76,9 @@ const MULTI_GRADING_LABELS: Record<MultiGrading, string> = {
   "All-or-Nothing": "All-or-Nothing",
 };
 
-function makeDefaultQuestion(durationSec: number): DraftQuestion {
+function makeDefaultQuestion(durationSec: number, id?: string): DraftQuestion {
   return {
-    id: `q_${crypto.randomUUID().slice(0, 8)}`,
+    id: id ?? `q_${crypto.randomUUID().slice(0, 8)}`,
     kind: "Single Choice",
     topic: "Core Systems",
     prompt: "",
@@ -87,55 +94,13 @@ function makeDefaultQuestion(durationSec: number): DraftQuestion {
   };
 }
 
-function toDatetimeLocalValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function evaluateSplit(maxPoints: number, count: number): {
-  ok: boolean;
-  perQuestion: number | null;
-  label: string;
-} {
-  if (!Number.isFinite(maxPoints) || maxPoints <= 0 || count <= 0) {
-    return { ok: false, perQuestion: null, label: "INVALID" };
-  }
-  const exact = maxPoints / count;
-  const rounded = Number(exact.toFixed(6));
-  if (Math.abs(rounded * count - maxPoints) > 1e-5) {
-    return { ok: false, perQuestion: null, label: "NON-TERMINATING" };
-  }
-  return { ok: true, perQuestion: rounded, label: `${rounded} PTS / Q` };
-}
-
-function normalizeLobbyCode(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "")
-    .replace(/-{2,}/g, "-")
-    .slice(0, 64);
-}
-
 function validateRoomCode(raw: string): string | null {
-  const normalized = normalizeLobbyCode(raw).trim();
+  const normalized = normalizeLobbyCodeInput(raw).trim();
   if (!normalized) {
     return "Enter a lobby code so participants have a room URL to join.";
   }
-  const parts = normalized.split("-");
-  if (parts.length !== 3 || parts.some((p) => !/^[a-z0-9]{2,20}$/.test(p))) {
-    return "Use 3 hyphen-separated segments (e.g. brac-rahman-cs101).";
-  }
-  return null;
-}
-
-function validatePasscode(passcode: string): string | null {
-  if (!passcode) {
-    return "Set a dashboard passcode to lock /monitor before opening live telemetry.";
-  }
-  if (passcode.length < 4) {
-    return "Use at least 4 characters so the dashboard passcode isn't trivially guessed.";
-  }
-  return null;
+  const checked = parseRoomCode(normalized);
+  return checked.ok ? null : checked.reason;
 }
 
 function LedgerRadioRow({
@@ -199,7 +164,7 @@ export default function CreateLobbyClient() {
   const [leaseMode, setLeaseMode] = useState<"strict" | "standard">("strict");
 
   const [questions, setQuestions] = useState<DraftQuestion[]>(() => [
-    makeDefaultQuestion(30),
+    makeDefaultQuestion(30, "q_initial_1"),
   ]);
   const [activeQuestionId, setActiveQuestionId] = useState<string>(
     () => questions[0].id
@@ -223,16 +188,16 @@ export default function CreateLobbyClient() {
   }, [dark]);
 
   const split = useMemo(
-    () => evaluateSplit(maxPoints, questions.length),
+    () => evaluatePointSplit(maxPoints, questions.length),
     [maxPoints, questions.length]
   );
 
   const roomCodeError = useMemo(() => validateRoomCode(roomCode), [roomCode]);
-  const passcodeError = useMemo(() => validatePasscode(passcode), [passcode]);
+  const passcodeError = useMemo(() => validateDraftPasscode(passcode), [passcode]);
 
   // Debounced availability check against /api/availability
   useEffect(() => {
-    const code = normalizeLobbyCode(roomCode).trim();
+    const code = normalizeLobbyCodeInput(roomCode).trim();
     if (validateRoomCode(code) !== null) {
       return;
     }
@@ -291,24 +256,10 @@ export default function CreateLobbyClient() {
     };
   }, [roomCode]);
 
-  const questionErrors = useMemo(() => {
-    return questions.map((q, idx) => {
-      const issues: string[] = [];
-      if (!q.prompt.trim()) {
-        issues.push(`Q${idx + 1} needs a question stem before participants can answer`);
-      }
-      const emptyOpts = q.options.filter((o) => !o.label.trim()).length;
-      if (emptyOpts > 0) {
-        issues.push(
-          `Q${idx + 1} has ${emptyOpts} blank option${emptyOpts > 1 ? "s" : ""}`
-        );
-      }
-      if (q.correctOptionIds.length === 0) {
-        issues.push(`Q${idx + 1} needs at least one graded answer selected`);
-      }
-      return issues;
-    });
-  }, [questions]);
+  const questionErrors = useMemo(
+    () => validateDraftQuestions(questions),
+    [questions]
+  );
 
   const allQuestionsValid = questionErrors.every((list) => list.length === 0);
   const displayedAvailability: AvailabilityState = roomCodeError
@@ -443,7 +394,7 @@ export default function CreateLobbyClient() {
       return;
     }
 
-    const normalizedCode = normalizeLobbyCode(roomCode).trim();
+    const normalizedCode = normalizeLobbyCodeInput(roomCode).trim();
     const scheduledStartAt = scheduledStartLocal
       ? new Date(scheduledStartLocal).toISOString()
       : null;
@@ -708,7 +659,7 @@ export default function CreateLobbyClient() {
                       id="roomCode"
                       required
                       value={roomCode}
-                      onChange={(e) => setRoomCode(normalizeLobbyCode(e.target.value))}
+                      onChange={(e) => setRoomCode(normalizeLobbyCodeInput(e.target.value))}
                       placeholder="brac-rahman-cs101"
                       aria-invalid={
                         (touchedSubmit && Boolean(roomCodeError)) || codeBlockedByActiveRoom

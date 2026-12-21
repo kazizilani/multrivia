@@ -1,62 +1,20 @@
-// src/app/api/submissions/route.ts
-import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { questions, roomAuditEvents, rooms } from "@/db/schema";
-
-const LEASE_COOKIE_NAME = "multrivia_lease";
-const CLOSED_STATUSES = new Set(["expired", "ended", "closed", "archived"]);
+import { isTerminalStatus } from "@/domain/lobby";
+import {
+  gradeQuestion,
+  type MultiGradingMode,
+  type QuestionKind,
+} from "@/domain/scoring";
+import { LEASE_COOKIE_NAME, verifyLeaseToken } from "@/server/lease-auth";
 
 const submissionSchema = z.object({
   questionId: z.string().trim().min(1).max(128),
   selectedOptionIds: z.array(z.string().trim().min(1)).min(1).max(8),
 });
-
-interface LeaseCookiePayload {
-  roomId: string;
-  code: string;
-  participantId: string;
-  exp: number;
-}
-
-function getLeaseSecret(): string {
-  const secret = process.env.LEASE_COOKIE_SECRET ?? process.env.AUTH_SECRET;
-  if (!secret || secret.length < 16) {
-    throw new Error("LEASE_COOKIE_SECRET (or AUTH_SECRET) must be set");
-  }
-  return secret;
-}
-
-function verifyLeaseToken(token: string | undefined): LeaseCookiePayload | null {
-  if (!token) return null;
-  const [body, sig] = token.split(".");
-  if (!body || !sig) return null;
-
-  const expected = crypto
-    .createHmac("sha256", getLeaseSecret())
-    .update(body)
-    .digest("base64url");
-
-  const a = Buffer.from(sig, "utf8");
-  const b = Buffer.from(expected, "utf8");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-
-  try {
-    const parsed = JSON.parse(
-      Buffer.from(body, "base64url").toString("utf8")
-    ) as LeaseCookiePayload;
-    if (parsed.exp <= Date.now()) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function normalizeIds(ids: string[]): string[] {
-  return [...new Set(ids)].sort();
-}
 
 export async function POST(req: NextRequest) {
   const lease = verifyLeaseToken(req.cookies.get(LEASE_COOKIE_NAME)?.value);
@@ -87,6 +45,7 @@ export async function POST(req: NextRequest) {
       id: rooms.id,
       code: rooms.code,
       status: rooms.status,
+      multiGrading: rooms.multiGrading,
     })
     .from(rooms)
     .where(eq(rooms.id, lease.roomId))
@@ -99,7 +58,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (CLOSED_STATUSES.has(room.status)) {
+  if (isTerminalStatus(room.status)) {
     return NextResponse.json(
       { error: "This lobby is closed for submissions." },
       { status: 409 }
@@ -130,19 +89,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const expectedIds = normalizeIds(
-    Array.isArray(question.correctOptionIds)
-      ? (question.correctOptionIds as string[])
-      : []
-  );
-  const submittedIds = normalizeIds(parsed.data.selectedOptionIds);
+  const expectedIds = Array.isArray(question.correctOptionIds)
+    ? question.correctOptionIds
+    : [];
+  const submittedIds = [...new Set(parsed.data.selectedOptionIds)].sort();
 
-  const isCorrect =
-    expectedIds.length > 0 &&
-    expectedIds.length === submittedIds.length &&
-    expectedIds.every((id, idx) => id === submittedIds[idx]);
-
-  const awardedPoints = isCorrect ? Number(question.points ?? 0) : 0;
+  const grade = gradeQuestion({
+    kind: question.kind as QuestionKind,
+    status: "answered",
+    selectedOptionIds: submittedIds,
+    correctOptionIds: expectedIds,
+    points: Number(question.points ?? 0),
+    multiGrading: (room.multiGrading === "strict"
+      ? "strict"
+      : "partial") as MultiGradingMode,
+  });
 
   await db.insert(roomAuditEvents).values({
     roomId: room.id,
@@ -152,8 +113,8 @@ export async function POST(req: NextRequest) {
       code: room.code,
       questionId: question.id,
       selectedOptionIds: submittedIds,
-      isCorrect,
-      awardedPoints,
+      isCorrect: grade.isCorrect,
+      awardedPoints: grade.earnedPoints,
     },
   });
 
@@ -161,7 +122,7 @@ export async function POST(req: NextRequest) {
     ok: true,
     roomId: room.id,
     questionId: question.id,
-    isCorrect,
-    awardedPoints,
+    isCorrect: grade.isCorrect,
+    awardedPoints: grade.earnedPoints,
   });
 }
