@@ -7,6 +7,8 @@ import { parseRoomCode } from "@/domain/room-code";
 import { allocateExactPoints } from "@/domain/scoring";
 import { hashSecretWithSalt, sha256Hex } from "@/server/crypto";
 
+const REUSABLE_ROOM_STATUSES = new Set(["expired", "ended", "closed", "archived"]);
+
 const optionSchema = z.union([
   z.string().trim().min(1).max(500),
   z.object({
@@ -15,25 +17,55 @@ const optionSchema = z.union([
   }),
 ]);
 
+const questionKindSchema = z
+  .enum(["true_false", "single", "multi", "True/False", "Single Choice", "Multi Select"])
+  .transform((val): "true_false" | "single" | "multi" => {
+    if (val === "True/False" || val === "true_false") return "true_false";
+    if (val === "Multi Select" || val === "multi") return "multi";
+    return "single";
+  });
+
+const multiGradingSchema = z
+  .enum(["partial", "strict", "Partial Credit", "All-or-Nothing"])
+  .default("partial")
+  .transform((val): "partial" | "strict" =>
+    val === "All-or-Nothing" || val === "strict" ? "strict" : "partial"
+  );
+
 const questionInputSchema = z.object({
-  kind: z.enum(["true_false", "single", "multi"]),
+  kind: questionKindSchema,
   topic: z.string().trim().min(1).max(120),
   prompt: z.string().trim().min(1).max(2000),
   options: z.array(optionSchema).min(2).max(8),
   correctOptionIds: z.array(z.string().trim().min(1)).min(1),
-  multiGrading: z.enum(["partial", "strict"]).default("partial"),
+  multiGrading: multiGradingSchema,
   durationSec: z.number().int().min(5).max(600).optional(),
 });
 
 const createRoomSchema = z.object({
-  roomCode: z.string().trim().min(5).max(80),
+  roomCode: z.string().trim().min(3).max(80),
+  recycleExpired: z.boolean().default(true),
   passcode: z.string().min(4).max(128),
   maxPoints: z.number().positive().max(10000),
   perQuestionSeconds: z.number().int().min(5).max(600).default(30),
   forfeitGraceSeconds: z.number().int().min(3).max(15).default(4),
   allowLateJoin: z.boolean().default(true),
+  antiCheatMode: z.enum(["strict", "standard"]).optional(),
+  scheduledStartAt: z
+    .string()
+    .refine((val) => !Number.isNaN(Date.parse(val)), {
+      message: "Invalid scheduled start time",
+    })
+    .nullable()
+    .optional(),
   questions: z.array(questionInputSchema).min(1).max(200),
 });
+
+function getPgErrorCode(err: unknown): string | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  const record = err as { code?: string; cause?: { code?: string } };
+  return record.code ?? record.cause?.code;
+}
 
 export async function POST(req: Request) {
   let rawBody: unknown;
@@ -68,33 +100,50 @@ export async function POST(req: Request) {
     );
   }
 
-  const existing = await db
-    .select({ id: rooms.id })
-    .from(rooms)
-    .where(eq(rooms.code, codeCheck.value.code))
-    .limit(1);
-
-  if (existing.length > 0) {
-    return NextResponse.json(
-      { error: "A room with that code already exists" },
-      { status: 409 }
-    );
-  }
-
   const monitorPasscodeHash = hashSecretWithSalt(data.passcode);
   const perQuestionPoints = allocation.perQuestion;
 
   try {
-    const created = await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: rooms.id, status: rooms.status })
+        .from(rooms)
+        .where(eq(rooms.code, codeCheck.value.code))
+        .limit(1);
+
+      let recycled = false;
+      let previousRoomId: string | null = null;
+
+      if (existing) {
+        if (REUSABLE_ROOM_STATUSES.has(existing.status) && data.recycleExpired) {
+          previousRoomId = existing.id;
+          // If your schema lacks ON DELETE CASCADE on child tables, delete them here first.
+          await tx.delete(rooms).where(eq(rooms.id, existing.id));
+          recycled = true;
+        } else {
+          return { conflict: true as const };
+        }
+      }
+
+      const scheduledStartAt = data.scheduledStartAt
+        ? new Date(data.scheduledStartAt)
+        : null;
+
       const [room] = await tx
         .insert(rooms)
         .values({
           code: codeCheck.value.code,
           monitorPasscodeHash,
           maxPoints: data.maxPoints,
-          status: "draft",
+          status: "lobby",
+          scheduledStartAt,
         })
-        .returning({ id: rooms.id, code: rooms.code, status: rooms.status });
+        .returning({
+          id: rooms.id,
+          code: rooms.code,
+          status: rooms.status,
+          scheduledStartAt: rooms.scheduledStartAt,
+        });
 
       const questionRows = data.questions.map((q, idx) => {
         const formattedOptions = q.options.map((opt, optIdx) =>
@@ -119,6 +168,19 @@ export async function POST(req: Request) {
 
       await tx.insert(questions).values(questionRows);
 
+      if (recycled && previousRoomId) {
+        await tx.insert(roomAuditEvents).values({
+          roomId: room.id,
+          eventType: "room_recycled",
+          studentIdNormalized: null,
+          metadata: {
+            code: room.code,
+            previousRoomId,
+            previousStatus: existing?.status ?? "expired",
+          },
+        });
+      }
+
       await tx.insert(roomAuditEvents).values({
         roomId: room.id,
         eventType: "room_created",
@@ -130,20 +192,36 @@ export async function POST(req: Request) {
           perQuestionSeconds: data.perQuestionSeconds,
           forfeitGraceSeconds: data.forfeitGraceSeconds,
           allowLateJoin: data.allowLateJoin,
+          antiCheatMode: data.antiCheatMode ?? "strict",
+          recycled,
         },
       });
 
-      return room;
+      return { conflict: false as const, room, recycled };
     });
+
+    if (result.conflict) {
+      return NextResponse.json(
+        { error: "A room with that code already exists" },
+        { status: 409 }
+      );
+    }
 
     return NextResponse.json(
       {
-        room: created,
+        room: result.room,
         perQuestionPoints: allocation.formatted,
+        recycled: result.recycled,
       },
       { status: 201 }
     );
   } catch (err) {
+    if (getPgErrorCode(err) === "23505") {
+      return NextResponse.json(
+        { error: "A room with that code already exists" },
+        { status: 409 }
+      );
+    }
     console.error("POST /api/rooms failed:", err);
     return NextResponse.json({ error: "Failed to create room" }, { status: 500 });
   }
