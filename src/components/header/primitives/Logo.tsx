@@ -1,21 +1,11 @@
 /**
  * Multrivia logo — a student at a desk inside a rounded square.
  *
- * Monochrome by design: black field, white circles. Auto-inverts in dark
- * mode via Tailwind's `dark:invert` so it stays legible on the dark canvas.
- *
- * Sizing comes from the caller via `className`. Dark-mode behavior does NOT
- * — the logo owns its own color handling so every usage site is correct
- * without per-consumer rules.
- *
- * Decorative: sits inside a <Link> whose visible text ("Multrivia") carries
- * the accessible name, so the SVG itself is hidden from assistive tech.
+ * Atom: a single branded element. shadcn has no equivalent, so it's ours.
+ * Fixed fills (not `currentColor`); inverts in dark mode via `dark:invert`.
+ * Decorative: hidden from assistive tech (the wordmark carries the name).
  */
-export function MultriviaMark({
-    className = "h-6 w-6",
-}: {
-    className?: string;
-}) {
+export function Logo({ className = "h-6 w-6" }: { className?: string }) {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"
