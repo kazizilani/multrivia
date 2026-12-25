@@ -27,7 +27,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Multrivia",
-  description: "A Platform For Curiosity",
+  description: "A Platform For Curious Mind",
 };
 
 export default function RootLayout({
@@ -41,8 +41,10 @@ export default function RootLayout({
     >
       <body className="font-sans antialiased bg-background text-foreground">
         <ThemeProvider>
-          <Header />
-          {children}
+          <div className="mx-5 sm:px-6">
+            <Header />
+            <main className="pt-6 sm:pt-8">{children}</main>
+          </div>
         </ThemeProvider>
       </body>
     </html>
